@@ -76,13 +76,11 @@
   </style>
 </head>
 <body>
-
 <header>
   <small>인공지능 기초 · ESP32 실시간 탐지·음성 경고 프로토타입</small>
   <h1>AI 시각 보조 서비스</h1>
   <p>ESP32 카메라 영상에서 자전거를 탐지하고 음성으로 안내합니다.</p>
 </header>
-
 <main>
   <section class="panel">
     <h2>① 자전거 사진 분석</h2>
@@ -122,7 +120,6 @@
       <input type="text" id="streamAddress"
         value="http://10.193.145.4:81/stream">
     </div>
-
     <div class="controls" style="margin-top:10px">
       <button id="startCamera" disabled>ESP32 연결 및 탐지 시작</button>
       <button id="stopCamera" class="secondary" disabled>연결 중지</button>
@@ -135,7 +132,6 @@
     <div class="mini" id="voiceStatus" role="status">
       음성 상태: 시험 전
     </div>
-
     <div class="camera-wrap">
       <img id="esp32Stream" alt="ESP32 실시간 카메라 영상" hidden>
       <canvas id="cameraOverlay" aria-hidden="true"></canvas>
@@ -182,7 +178,6 @@
 
   const SCORE_THRESHOLD = 0.35;
   const LIBRARY_VERSION = '0.10.35';
-
   const MODEL_SOURCES = [
     {
       name:'jsDelivr',
@@ -201,7 +196,6 @@
   let recordedForCurrentAnalysis = false;
 
   const records = [];
-
   let cameraRunning = false;
   let cameraBusy = false;
   let cameraTimer = null;
@@ -236,7 +230,6 @@
 
     if (cameraAlert) {
       $('voiceStatus').textContent = '음성 상태: 재생 요청 중';
-
       utterance.onstart = () => {
         $('voiceStatus').textContent = '음성 상태: 안내 재생 시작';
         voiceUnlocked = true;
@@ -399,7 +392,6 @@
     }
 
     const output = detector.detect($('photo'));
-
     const all = output.detections.map(d => ({
       category:(d.categories?.[0]?.categoryName || '').toLowerCase(),
       score:d.categories?.[0]?.score || 0,
@@ -432,7 +424,6 @@
       : '현재 사진에서 자전거가 탐지되지 않았습니다.';
 
     $('result').textContent = message;
-
     $('details').textContent = count
       ? `자전거 탐지 ${count}건 · 가장 높은 탐지 점수 ${(best.score*100).toFixed(1)}%`
       : `기준 점수 ${(SCORE_THRESHOLD*100).toFixed(0)}% 이상인 자전거 탐지 결과 없음`;
@@ -469,7 +460,6 @@
 
       const labelWidth = ctx.measureText(text).width + 12*scale;
       const labelY = Math.max(0,d.box.originY-19*scale);
-
       ctx.fillStyle = '#08636f';
       ctx.fillRect(d.box.originX,labelY,labelWidth,19*scale);
 
@@ -510,7 +500,8 @@
 
     const stream = $('esp32Stream');
 
-    if (!stream.complete || !stream.naturalWidth || cameraBusy) {
+    // MJPEG에서는 complete 속성 대신 실제 프레임 크기를 확인
+    if (!stream.naturalWidth || !stream.naturalHeight || cameraBusy) {
       cameraTimer = setTimeout(cameraLoop,300);
       return;
     }
@@ -528,7 +519,6 @@
 
       // MJPEG 이미지의 현재 프레임을 별도 캔버스로 복사
       frameContext.drawImage(stream,0,0,width,height);
-
       const now = performance.now();
 
       const output = detector.detectForVideo(frameCanvas,now);
@@ -588,7 +578,6 @@
         '영상 분석 오류: ' + (error?.message || String(error));
 
       stopCamera();
-
     } finally {
       cameraBusy = false;
     }
@@ -625,19 +614,27 @@
       // 다른 출처의 영상을 캔버스에서 읽기 위한 설정
       stream.crossOrigin = 'anonymous';
 
+      // MJPEG 스트림은 onload가 발생하지 않을 수 있으므로
+      // 실제 영상 프레임의 크기가 확인될 때까지 기다림
       const loaded = new Promise((resolve,reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error('영상 연결 시간 초과')),
-          15000
-        );
+        let intervalId = null;
 
-        stream.onload = () => {
-          clearTimeout(timeout);
-          resolve();
-        };
+        const timeoutId = setTimeout(() => {
+          clearInterval(intervalId);
+          reject(new Error('15초 동안 영상 프레임을 받지 못했습니다.'));
+        },15000);
+
+        intervalId = setInterval(() => {
+          if (stream.naturalWidth > 0 && stream.naturalHeight > 0) {
+            clearInterval(intervalId);
+            clearTimeout(timeoutId);
+            resolve();
+          }
+        },200);
 
         stream.onerror = () => {
-          clearTimeout(timeout);
+          clearInterval(intervalId);
+          clearTimeout(timeoutId);
           reject(new Error('ESP32 스트림을 불러오지 못했습니다.'));
         };
       });
@@ -646,10 +643,6 @@
       stream.src = address;
 
       await loaded;
-
-      if (!stream.naturalWidth) {
-        throw new Error('영상 크기를 확인할 수 없습니다.');
-      }
 
       cameraRunning = true;
       consecutiveBikeFrames = 0;
