@@ -573,14 +573,16 @@
         speak('자전거로 추정되는 물체가 감지되었습니다.',true);
       }
 
-    } catch(error) {
-      $('cameraStatus').textContent =
-        '영상 분석 오류: ' + (error?.message || String(error));
+} catch(error) {
+    stopCamera();
 
-      stopCamera();
-    } finally {
-      cameraBusy = false;
-    }
+    console.error('영상 분석 오류:', error);
+
+    $('cameraStatus').textContent =
+        '영상 분석 오류: ' + (error?.message || String(error));
+} finally {
+    cameraBusy = false;
+}
 
     if (cameraRunning) {
       cameraTimer = setTimeout(cameraLoop,350);
